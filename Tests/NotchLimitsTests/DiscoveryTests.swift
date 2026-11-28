@@ -11,9 +11,10 @@ struct DiscoveryTests {
         let found = discoverAccounts(home: home.path)
 
         #expect(found.map(\.name) == ["Claude"])
-        #expect(found.map(\.provider.path) == ["\(home.path)/.claude"])
+        #expect(found.map(\.provider.path) == [""])
         #expect(found.map(\.glyph.name) == ["claude"])
-        #expect(claudeStateFile(configDir: "\(home.path)/.claude", home: home.path) == "\(home.path)/.claude.json")
+        #expect(claudeStateFile(configDir: nil, home: home.path) == "\(home.path)/.claude.json")
+        #expect(claudeStateFile(configDir: "\(home.path)/.claude", home: home.path) == "\(home.path)/.claude/.claude.json")
         #expect(claudeStateFile(configDir: "\(home.path)/.claude-work", home: home.path) == "\(home.path)/.claude-work/.claude.json")
     }
 
@@ -24,7 +25,7 @@ struct DiscoveryTests {
         let accounts = loadAccounts(from: "\(home.path)/missing/accounts.json", home: home.path)
 
         #expect(accounts.map(\.name) == ["Claude", "Claude Work", "Codex"])
-        #expect(accounts.map(\.provider.path) == ["\(home.path)/.claude", "\(home.path)/.claude-work", "\(home.path)/.codex"])
+        #expect(accounts.map(\.provider.path) == ["", "\(home.path)/.claude-work", "\(home.path)/.codex"])
         #expect(accounts.map(\.enabled) == [true, true, true])
     }
 
@@ -59,10 +60,8 @@ struct DiscoveryTests {
 
         // só a primeira letra vira maiúscula; "-", "_" e "." do começo do sufixo somem
         #expect(found.map(\.name) == ["Claude", "Claude My-team", "Claude Work", "Claude Alt", "Claude Acme", "Codex", "Codex Team"])
-        // a primeira conta de cada provedor leva o glifo dele; as demais seguem o rodízio de símbolos
-        #expect(found.map(\.glyph.name) == [
-            "claude", "leaf.fill", "briefcase.fill", "building.2.fill", "house.fill", "codex", "star.fill",
-        ])
+        #expect(found.map(\.glyph.name) == ["claude", "claude", "claude", "claude", "claude", "codex", "codex"])
+        #expect(found.map(\.badge) == [nil, "M", "W", "A", "5", nil, "T"])
     }
 
     /// Sufixo só de separadores não vira o nome da conta padrão: fica o nome da pasta sem o ponto
@@ -72,14 +71,16 @@ struct DiscoveryTests {
         #expect(discoverAccounts(home: home.path).map(\.name) == ["Claude", "claude_", "Codex", "codex-"])
     }
 
-    @Test func iconRotationCyclesAndTheFirstFoundAccountGetsTheProviderGlyph() {
+    @Test func everyAccountKeepsTheProviderLogoAndOnlyTheFirstHasNoBadge() {
         let home = TempDir()
-        for letter in "abcdefgh" { home.write(".claude-\(letter)/.claude.json", "{}") }
+        for letter in "abcd" { home.write(".claude-\(letter)/.claude.json", "{}") }
+        home.write(".claude_/.claude.json", "{}")
 
         let found = discoverAccounts(home: home.path)
 
-        #expect(found.first?.name == "Claude A")
-        #expect(found.map(\.glyph.name) == ["claude"] + extraIcons.map(\.symbol) + ["leaf.fill"])
+        #expect(found.map(\.name) == ["Claude A", "Claude B", "Claude C", "Claude D", "claude_"])
+        #expect(found.allSatisfy { $0.glyph.name == "claude" })
+        #expect(found.map(\.badge) == [nil, "B", "C", "D", "5"])
     }
 
     @Test func ordersClaudeBeforeCodexAndSortsByFolderName() {
@@ -97,7 +98,7 @@ struct DiscoveryTests {
         for saved in [nil, []] as [[AccountConfig]?] {
             let accounts = mergeAccounts(saved: saved, discovered: [], home: home.path)
             #expect(accounts.map(\.name) == ["Claude", "Codex"])
-            #expect(accounts.map(\.provider.path) == ["\(home.path)/.claude", "\(home.path)/.codex"])
+            #expect(accounts.map(\.provider.path) == ["", "\(home.path)/.codex"])
             #expect(accounts.map(\.glyph.name) == ["claude", "codex"])
             #expect(accounts.map(\.enabled) == [true, true])
         }
@@ -120,7 +121,7 @@ struct DiscoveryTests {
 
         #expect(shown.map(\.name) == ["Claude Personal", "Claude Work", "Codex"])
         #expect(shown.map(\.glyph.name) == ["claude", "briefcase.fill", "codex"])
-        #expect(shown.map(\.provider.path) == ["\(home.path)/.claude", "\(home.path)/.claude-work", "\(home.path)/.codex"])
+        #expect(shown.map(\.provider.path) == ["", "\(home.path)/.claude-work", "\(home.path)/.codex"])
         #expect(accounts.map(\.name) == ["Claude Personal", "Claude Work", "Codex", "Claude X", "Codex Team"])
         #expect(accounts.map(\.enabled) == [true, true, true, false, false])
     }
@@ -245,9 +246,18 @@ struct DiscoveryTests {
         #expect(found.map(\.provider.path) == ["\(home.path)/.claude-work"])
     }
 
-    /// QA: a conta padrão depende só de ~/.claude.json ser arquivo; ~/.claude/.claude.json não a cria
-    @Test func defaultClaudeNeedsAStateFileInHomeNotInsideTheDir() throws {
-        let home = TempDir(files: [".claude/.claude.json"])
+    @Test func claudeConfigDirSetToDotClaudeIsAnotherLoginThanNoConfigDir() throws {
+        let home = TempDir(files: [".claude.json", ".claude/.claude.json", ".claude-work/.claude.json"])
+
+        let found = discoverAccounts(home: home.path)
+
+        #expect(found.map(\.name) == ["Claude", "Claude ~/.claude", "Claude Work"])
+        #expect(found.map(\.provider.path) == ["", "\(home.path)/.claude", "\(home.path)/.claude-work"])
+        #expect(found.map(\.badge) == [nil, "C", "W"])
+    }
+
+    @Test func noConfigDirLoginNeedsAStateFileInHome() throws {
+        let home = TempDir()
         try FileManager.default.createDirectory(atPath: "\(home.path)/.claude.json", withIntermediateDirectories: true)
 
         #expect(discoverAccounts(home: home.path).isEmpty)
@@ -263,7 +273,7 @@ struct DiscoveryTests {
           { "name": "Work", "provider": "claude", "path": "~/.claude-work/", "icon": "briefcase.fill" },
           { "name": "Codex", "provider": "codex" },
           { "name": "Gemini", "provider": "gemini" },
-          { "name": "Custom", "provider": "claude", "path": "/Volumes/Work/claude", "icon": "cloud.fill", "enabled": false }
+          { "name": "Custom", "provider": "claude", "path": "/Volumes/Work/claude", "icon": "cloud.fill", "badge": "W2", "enabled": false }
         ]
         """
         let file = home.write(".config/notch-limits/accounts.json", original)
@@ -276,6 +286,7 @@ struct DiscoveryTests {
         #expect(after.map(\.id) == before.map(\.id))
         #expect(after.map(\.name) == before.map(\.name))
         #expect(after.map(\.glyph.name) == ["claude", "briefcase.fill", "codex", "cloud.fill"])
+        #expect(after.map(\.badge) == [nil, nil, nil, "W2"])
         #expect(after.map(\.enabled) == [true, true, true, false])
         let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file))) as? [[String: Any]])
         #expect(json.map { $0["path"] as? String } == ["~/.claude", "~/.claude-work", "~/.codex", "/Volumes/Work/claude"])

@@ -25,6 +25,46 @@ struct HoverTests {
         return (hover, now)
     }
 
+    @Test func hotkeyOpensForFifteenSecondsWhileThePointerIsElsewhere() {
+        var hover = HoverState()
+        hover.toggle(now: start)
+        let now = move(&hover, inside: false, for: 14.9, from: start)
+        #expect(hover.expanded && hover.pinned)
+        move(&hover, inside: false, for: 0.2, from: now)
+        #expect(!hover.expanded && !hover.pinned)
+    }
+
+    @Test func hotkeyAgainCloses() {
+        var hover = HoverState()
+        hover.toggle(now: start)
+        hover.toggle(now: start + 1)
+        #expect(!hover.expanded && !hover.pinned)
+    }
+
+    @Test func pointerPassingThroughDoesNotCloseAPinnedPanelEarly() {
+        var hover = HoverState()
+        hover.toggle(now: start)
+        var now = move(&hover, inside: true, for: 2, from: start)
+        now = move(&hover, inside: false, for: 2, from: now)
+        #expect(hover.expanded)
+    }
+
+    @Test func pointerInsideWhenTheTimeRunsOutKeepsItOpenUntilItLeaves() {
+        var hover = HoverState()
+        hover.toggle(now: start)
+        var now = move(&hover, inside: true, for: 16, from: start)
+        #expect(hover.expanded && !hover.pinned)
+        now = move(&hover, inside: false, for: 0.5, from: now)
+        #expect(!hover.expanded)
+    }
+
+    @Test func hotkeyClosingUnderThePointerDoesNotReopenRightAway() {
+        var (hover, now) = expanded(from: start)
+        hover.toggle(now: now)
+        now = move(&hover, inside: true, for: 1, from: now)
+        #expect(!hover.expanded)
+    }
+
     @Test func pointerRestingInsideExpandsOnlyAfterTheDelay() {
         var hover = HoverState()
         move(&hover, inside: true, for: 0.2, from: start)
@@ -87,5 +127,14 @@ struct HoverTests {
         #expect(!hover.expanded)
         move(&hover, inside: true, for: 0.2, from: now)
         #expect(hover.expanded)
+    }
+}
+
+@Suite("Notch ears")
+struct EarTests {
+    @Test func earsOnlyAsWideAsTheirRings() {
+        #expect(earWidth(rings: 0) == 0)
+        #expect(earWidth(rings: 1) == 34)
+        #expect(earWidth(rings: 2) == 57)
     }
 }

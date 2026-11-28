@@ -24,47 +24,30 @@ enum Glyph {
     }
 }
 
-/// Starburst do Claude: raios em cápsula alternando comprimento
-struct ClaudeMark: Shape {
-    func path(in rect: CGRect) -> Path {
-        let radius = min(rect.width, rect.height) / 2
-        let width = radius * 0.26
-        var path = Path()
-        for index in 0..<12 {
-            let length = radius * (index.isMultiple(of: 2) ? 1.0 : 0.78)
-            let ray = Path(roundedRect: CGRect(x: -width / 2, y: -length, width: width, height: length), cornerRadius: width / 2)
-            let transform = CGAffineTransform(translationX: rect.midX, y: rect.midY)
-                .rotated(by: Double(index) / 12 * 2 * .pi + 0.13)
-            path.addPath(ray, transform: transform)
-        }
-        return path
-    }
-}
-
-/// Flor da OpenAI simplificada: 6 pétalas entrelaçadas
-struct CodexMark: Shape {
-    func path(in rect: CGRect) -> Path {
-        let radius = min(rect.width, rect.height) / 2
-        var path = Path()
-        for index in 0..<6 {
-            let petal = Path(
-                roundedRect: CGRect(x: -radius * 0.05, y: -radius * 0.95, width: radius * 0.5, height: radius * 0.9),
-                cornerRadius: radius * 0.25
-            )
-            let transform = CGAffineTransform(translationX: rect.midX, y: rect.midY)
-                .rotated(by: Double(index) / 6 * 2 * .pi)
-            path.addPath(petal, transform: transform)
-        }
-        return path
-    }
-}
-
 struct RingIcon: View {
     let percent: Double?
     let glyph: Glyph
     var tint: Color = .black            // anel e logo (preto = template na barra)
     var progressTint: Color?            // cor do progresso, padrão = tint
     var size: CGFloat = 16
+    var badge: String?
+
+    private var badgeRect: CGRect {
+        let side = size * 0.5
+        return CGRect(x: size - side + size / 16, y: size - side + size / 16, width: side, height: side)
+    }
+
+    @ViewBuilder private var badgeMask: some View {
+        if let badge, !badge.isEmpty {
+            Path { path in
+                path.addRect(CGRect(x: -size, y: -size, width: size * 3, height: size * 3))
+                path.addEllipse(in: badgeRect.insetBy(dx: -size / 20, dy: -size / 20))
+            }
+            .fill(style: FillStyle(eoFill: true))
+        } else {
+            Rectangle().padding(-size)
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -78,6 +61,19 @@ struct RingIcon: View {
             GlyphMark(glyph: glyph, tint: tint, size: size).opacity(percent == nil ? 0.4 : 1)
         }
         .frame(width: size, height: size)
+        .mask { badgeMask }
+        .overlay(alignment: .topLeading) {
+            if let badge, !badge.isEmpty {
+                Text(badge)
+                    .font(.system(size: size * 0.42, weight: .heavy, design: .rounded))
+                    .minimumScaleFactor(0.6)
+                    .lineLimit(1)
+                    .foregroundStyle(tint)
+                    .frame(width: badgeRect.width, height: badgeRect.height)
+                    .offset(x: badgeRect.minX, y: badgeRect.minY)
+                    .accessibilityHidden(true)
+            }
+        }
         .padding(size / 16)
     }
 }
@@ -90,8 +86,8 @@ struct GlyphMark: View {
 
     var body: some View {
         switch glyph {
-        case .claude: ClaudeMark().fill(tint).frame(width: size * 0.56, height: size * 0.56)
-        case .codex: CodexMark().stroke(tint, lineWidth: size / 18).frame(width: size * 0.56, height: size * 0.56)
+        case .claude: LogoMark(logo: LogoMark.claude).fill(tint).frame(width: size * 0.56, height: size * 0.56)
+        case .codex: LogoMark(logo: LogoMark.openAI).fill(tint).frame(width: size * 0.56, height: size * 0.56)
         case .symbol(let name):
             // decorativo: o nome da conta acompanha o anel
             Image(systemName: name)
@@ -103,17 +99,17 @@ struct GlyphMark: View {
 }
 
 struct RingStrip: View {
-    let items: [(percent: Double?, glyph: Glyph)]
+    let items: [(percent: Double?, glyph: Glyph, badge: String?)]
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(items.indices, id: \.self) { RingIcon(percent: items[$0].percent, glyph: items[$0].glyph) }
+            ForEach(items.indices, id: \.self) { RingIcon(percent: items[$0].percent, glyph: items[$0].glyph, badge: items[$0].badge) }
         }
     }
 }
 
 @MainActor
-func renderStrip(_ items: [(percent: Double?, glyph: Glyph)], scale: CGFloat = 2) -> NSImage {
+func renderStrip(_ items: [(percent: Double?, glyph: Glyph, badge: String?)], scale: CGFloat = 2) -> NSImage {
     let renderer = ImageRenderer(content: RingStrip(items: items))
     renderer.scale = scale
     let image = renderer.nsImage ?? NSImage()

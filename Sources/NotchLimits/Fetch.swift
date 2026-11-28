@@ -108,14 +108,13 @@ private func runSecurity(_ service: String) throws -> Data {
     return data
 }
 
-/// Mesmo esquema do Claude Code: dir padrão sem sufixo, demais com sha256(path)[0..<8]
-func keychainService(for configDir: String) -> String {
-    if configDir == "\(home)/.claude" { return "Claude Code-credentials" }
+func keychainService(for configDir: String?) -> String {
+    guard let configDir else { return "Claude Code-credentials" }
     let hash = SHA256.hash(data: Data(configDir.utf8)).map { String(format: "%02x", $0) }.joined()
     return "Claude Code-credentials-\(hash.prefix(8))"
 }
 
-private func claudeCredentials(configDir: String) throws -> [String: Any] {
+private func claudeCredentials(configDir: String?) throws -> [String: Any] {
     let raw = try runSecurity(keychainService(for: configDir))
     guard let creds = (try JSONSerialization.jsonObject(with: raw) as? [String: Any])?["claudeAiOauth"] as? [String: Any]
     else { throw UsageError(tr("Invalid credential", "Credencial inválida", "Credencial no válida")) }
@@ -123,12 +122,27 @@ private func claudeCredentials(configDir: String) throws -> [String: Any] {
 }
 
 private func claudePlan(_ creds: [String: Any]) -> String {
-    let tier = (creds["rateLimitTier"] as? String).flatMap { $0.split(separator: "_").last.map(String.init) }
-    return [creds["subscriptionType"] as? String, tier].compactMap { $0 }.joined(separator: " ")
+    planLabel(subscription: creds["subscriptionType"] as? String, tier: creds["rateLimitTier"] as? String)
+}
+
+func planLabel(subscription: String?, tier: String?) -> String {
+    let last = tier.flatMap { $0.split(separator: "_").last.map(String.init) }
+    let multiplier = last.flatMap { $0.range(of: #"^\d+x$"#, options: .regularExpression) == nil ? nil : "\($0.dropLast())×" }
+    let scaled = { (name: String) in [name, multiplier].compactMap { $0 }.joined(separator: " ") }
+    switch subscription {
+    case "free": return "Free"
+    case "pro": return "Pro"
+    case "max": return scaled("Max")
+    case "ultra": return "Ultra"
+    case "enterprise": return "Enterprise"
+    case "team" where multiplier != nil: return scaled("Team Premium")
+    case "team" where last == "raven" || tier?.contains("standard") == true: return "Team Standard"
+    default: return [subscription, last].compactMap { $0 }.joined(separator: " ")
+    }
 }
 
 /// Plano da conta lido do Keychain (nil sem credencial)
-func keychainPlan(configDir: String) -> String? {
+func keychainPlan(configDir: String?) -> String? {
     (try? claudeCredentials(configDir: configDir)).map(claudePlan)
 }
 
@@ -157,7 +171,7 @@ func claudeWindows(_ json: [String: Any]) -> [LimitWindow] {
 
 /// Cache `cachedUsageUtilization` que o Claude Code grava no seu .claude.json ao consultar o uso;
 /// o plano vem do Keychain, injetável para os testes não tocarem o Keychain real
-func localClaude(configDir: String, plan: (String) -> String? = keychainPlan(configDir:)) -> Usage? {
+func localClaude(configDir: String?, plan: (String?) -> String? = keychainPlan(configDir:)) -> Usage? {
     guard let cache = readJSON(claudeStateFile(configDir: configDir, home: home))?["cachedUsageUtilization"] as? [String: Any],
           let ms = cache["fetchedAtMs"] as? Double,
           let json = cache["utilization"] as? [String: Any]
@@ -165,7 +179,7 @@ func localClaude(configDir: String, plan: (String) -> String? = keychainPlan(con
     return Usage(windows: claudeWindows(json), plan: plan(configDir), updatedAt: Date(timeIntervalSince1970: ms / 1000))
 }
 
-private func fetchClaude(configDir: String) async throws -> Usage {
+private func fetchClaude(configDir: String?) async throws -> Usage {
     let creds = try await Task.detached { try claudeCredentials(configDir: configDir) }.value
     guard let token = creds["accessToken"] as? String else {
         throw UsageError(tr("Invalid credential", "Credencial inválida", "Credencial no válida"))

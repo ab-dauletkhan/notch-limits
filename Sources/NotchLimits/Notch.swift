@@ -1,14 +1,21 @@
 import SwiftUI
 import ServiceManagement
+import Carbon.HIToolbox
 
 // "Orelhas" pretas coladas no notch com os anéis; expande para baixo com o detalhe ao passar o mouse
 
-private let earWidth: CGFloat = 56
 private let expandedWidth = Theme.panelWidth
 private let windowHeight: CGFloat = 720
 // metade das contas de cada lado do notch (a sobra vai pra esquerda)
 private func leftAccounts(_ list: [Account]) -> ArraySlice<Account> { list.prefix((list.count + 1) / 2) }
 private func rightAccounts(_ list: [Account]) -> ArraySlice<Account> { list.dropFirst((list.count + 1) / 2) }
+
+func earWidth(rings: Int) -> CGFloat {
+    let ring: CGFloat = 18, spacing: CGFloat = 5, margin: CGFloat = 8
+    return rings == 0 ? 0 : CGFloat(rings) * ring + CGFloat(rings - 1) * spacing + margin * 2
+}
+
+private func earWidth(_ list: [Account]) -> CGFloat { earWidth(rings: leftAccounts(list).count) }
 
 /// Chave do chip "Notch" (UserDefaults): ausente = mostrar o notch
 let showNotchKey = "showNotch"
@@ -37,12 +44,13 @@ struct NotchView: View {
     var defaults = UserDefaults.standard
 
     var body: some View {
-        let collapsedWidth = model.notchSize.width + earWidth * 2
+        let ear = earWidth(store.accounts)
+        let collapsedWidth = model.notchSize.width + ear * 2
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ear(leftAccounts(store.accounts)).frame(width: earWidth)
+                self.ear(leftAccounts(store.accounts)).frame(width: ear)
                 Color.clear.frame(width: model.notchSize.width)
-                ear(rightAccounts(store.accounts)).frame(width: earWidth)
+                self.ear(rightAccounts(store.accounts)).frame(width: ear)
             }
             .frame(height: model.notchSize.height)
             .opacity(model.expanded ? 0 : 1)
@@ -76,7 +84,8 @@ struct NotchView: View {
                     percent: peak,
                     glyph: acc.glyph,
                     tint: .white,
-                    progressTint: peak.flatMap(alertColor(for:)) ?? Theme.ring
+                    progressTint: peak.map(usageColor(for:)) ?? Theme.ring,
+                    badge: acc.badge
                 )
             }
         }
@@ -142,13 +151,22 @@ struct NotchDetailView: View {
 struct HoverState {
     static let openDelay: TimeInterval = 0.25    // não abre quando o mouse só passa a caminho do menu
     static let closeDelay: TimeInterval = 0.3
+    static let pinnedFor: TimeInterval = 15
     private(set) var expanded = false
     private var insideSince: Date?
     private var outsideSince: Date?
     private var heldClosed = false               // recolhido ao abrir uma janela: espera o ponteiro sair
+    private(set) var pinned = false
+    private var pinnedUntil = Date.distantPast
 
     /// Um passo do timer; inside = o ponteiro está na área atual (painel expandido, ou notch e orelhas)
     mutating func update(inside: Bool, now: Date) {
+        if pinned {
+            guard now >= pinnedUntil else { return }
+            pinned = false
+            if !inside { set(false) }
+            return
+        }
         if inside {
             outsideSince = nil
             guard !expanded, !heldClosed else { return }
@@ -175,8 +193,19 @@ struct HoverState {
     /// Sem tela com notch (ou notch desligado): recolhe sem segurar
     mutating func collapse() { set(false) }
 
+    mutating func toggle(now: Date) {
+        if expanded {
+            dismiss()
+        } else {
+            set(true)
+            pinned = true
+            pinnedUntil = now + Self.pinnedFor
+        }
+    }
+
     private mutating func set(_ on: Bool) {
         expanded = on
+        pinned = false
         insideSince = nil
         outsideSince = nil
     }
@@ -191,6 +220,7 @@ final class NotchController {
     private var notchRect: NSRect = .zero        // área do notch em coordenadas de tela
     private var hover = HoverState()
     private let store: Store
+    private var hotkey: GlobalHotkey?
 
     init(store: Store) {
         self.store = store
@@ -216,6 +246,15 @@ final class NotchController {
             MainActor.assumeIsolated { self?.tick() }
         }
         layout()
+        hotkey = GlobalHotkey(keyCode: kVK_ANSI_L, modifiers: cmdKey | optionKey | controlKey | shiftKey) { [weak self] in
+            self?.toggle()
+        }
+    }
+
+    private func toggle() {
+        guard panel.isVisible else { return }
+        hover.toggle(now: Date())
+        apply()
     }
 
     static var enabled: Bool { UserDefaults.standard.object(forKey: showNotchKey) as? Bool ?? true }
@@ -257,7 +296,7 @@ final class NotchController {
             let height = notchRect.height + model.contentHeight
             area = NSRect(x: notchRect.midX - expandedWidth / 2, y: notchRect.maxY - height, width: expandedWidth, height: height)
         } else {
-            area = notchRect.insetBy(dx: -earWidth, dy: 0)
+            area = notchRect.insetBy(dx: -earWidth(store.accounts), dy: 0)
         }
 
         let wasExpanded = hover.expanded

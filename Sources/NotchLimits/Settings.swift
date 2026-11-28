@@ -49,6 +49,12 @@ final class AccountSettings: ObservableObject {
         change(id) { $0.glyph = Glyph(name: icon) }
     }
 
+    func setBadge(_ badge: String, id: String) {
+        let badge = String(badge.trimmingCharacters(in: .whitespaces).prefix(2))
+        guard list.first(where: { $0.id == id })?.badge ?? "" != badge else { return }
+        change(id) { $0.badge = badge.isEmpty ? nil : badge }
+    }
+
     func move(id: String, by offset: Int) {
         guard let index = list.firstIndex(where: { $0.id == id }), list.indices.contains(index + offset) else { return }
         list.swapAt(index, index + offset)

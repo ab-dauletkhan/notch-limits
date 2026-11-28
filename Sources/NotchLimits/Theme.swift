@@ -15,6 +15,20 @@ enum Theme {
     static let fillOn = Color.white.opacity(0.14)      // chip ligado, etiqueta "Melhor agora"
     static let iconFill = Color.white.opacity(0.08)    // círculo dos botões de ícone
     static let iconInk = Color.white.opacity(0.8)
+    static let ok = Color.green
+
+    static func plan(_ label: String) -> Color? {
+        let family: [(prefix: String, color: Color)] = [
+            ("Free", Color(white: 0.62)),
+            ("Pro", Color(red: 0.36, green: 0.56, blue: 1)),
+            ("Max", Color(red: 0.69, green: 0.46, blue: 1)),
+            ("Ultra", Color(red: 1, green: 0.84, blue: 0.32)),
+            ("Team Standard", Color(red: 0.47, green: 0.8, blue: 1)),
+            ("Team Premium", Color(red: 0.86, green: 0.56, blue: 0.96)),
+            ("Enterprise", Color(red: 0.5, green: 0.5, blue: 0.98)),
+        ]
+        return family.first { label == $0.prefix || label.hasPrefix($0.prefix + " ") }?.color
+    }
     static let warning = Color.orange                  // ≥ 70%, dado velho, erros
     static let critical = Color.red                    // ≥ 90%
 
@@ -108,10 +122,12 @@ extension View {
 struct Tag: View {
     let text: String
     var filled = false
+    var tint: Color?
 
-    init(_ text: String, filled: Bool = false) {
+    init(_ text: String, filled: Bool = false, tint: Color? = nil) {
         self.text = text
         self.filled = filled
+        self.tint = tint
     }
 
     var body: some View {
@@ -120,7 +136,7 @@ struct Tag: View {
                 .padding(.horizontal, 6).padding(.vertical, 2)
                 .background(Theme.fillOn, in: Capsule())
         } else {
-            label.foregroundStyle(Theme.dim)
+            label.foregroundStyle(tint ?? Theme.dim)
         }
     }
 

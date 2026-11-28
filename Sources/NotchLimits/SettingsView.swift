@@ -93,15 +93,18 @@ private struct AccountSettingsRow: View {
     let isFirst: Bool
     let isLast: Bool
     @State private var draft = ""
+    @State private var badgeDraft = ""
     @FocusState private var editing: Bool
+    @FocusState private var editingBadge: Bool
 
     var body: some View {
         HStack(spacing: 10) {
             HStack(spacing: 10) {
                 iconMenu
+                badgeField
                 VStack(alignment: .leading, spacing: 2) {
                     nameField
-                    Text("\(account.provider.title) · \(abbreviate(account.provider.path, home: model.home))")
+                    Text("\(account.provider.title) · \(location)")
                         .secondaryText()
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -121,6 +124,10 @@ private struct AccountSettingsRow: View {
         }
     }
 
+    private var location: String {
+        account.provider.path.isEmpty ? "no CLAUDE_CONFIG_DIR" : abbreviate(account.provider.path, home: model.home)
+    }
+
     /// Campo sem borda no estilo do nome no painel; a cápsula só aparece durante a edição, sem mover o texto
     private var nameField: some View {
         TextField(tr("Name", "Nome", "Nombre"), text: $draft, prompt: Text(tr("Name", "Nome", "Nombre")))
@@ -135,6 +142,27 @@ private struct AccountSettingsRow: View {
             .padding(.horizontal, 6).padding(.vertical, 1)
             .background(editing ? Theme.fill : .clear, in: Capsule())
             .padding(.horizontal, -6)
+    }
+
+    private var badgeField: some View {
+        TextField(tr("Badge", "Selo", "Insignia"), text: $badgeDraft, prompt: Text(""))
+            .labelsHidden()
+            .textFieldStyle(.plain)
+            .font(Theme.title)
+            .multilineTextAlignment(.center)
+            .frame(width: 26, height: 22)
+            .focused($editingBadge)
+            .onSubmit(commitBadge)
+            .onChange(of: editingBadge) { _, focused in if !focused { commitBadge() } }
+            .onChange(of: account.badge) { _, badge in badgeDraft = badge ?? "" }
+            .onAppear { badgeDraft = account.badge ?? "" }
+            .background(editingBadge ? Theme.fill : Theme.iconFill, in: Capsule())
+            .help(tr("Badge on the ring (1–2 characters)", "Selo no anel (1–2 caracteres)", "Insignia en el anillo (1–2 caracteres)"))
+    }
+
+    private func commitBadge() {
+        model.setBadge(badgeDraft, id: account.id)
+        badgeDraft = model.list.first { $0.id == account.id }?.badge ?? ""
     }
 
     /// O ícone da conta num botão de ícone; o menu que abre pode ser o do sistema

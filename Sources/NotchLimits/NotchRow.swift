@@ -13,15 +13,16 @@ struct NotchAccountRow: View {
                 percent: usage?.peak,
                 glyph: account.glyph,
                 tint: .white,
-                progressTint: usage?.peak.flatMap(alertColor(for:)) ?? Theme.ring,
-                size: 34
+                progressTint: usage?.peak.map(usageColor(for:)) ?? Theme.ring,
+                size: 34,
+                badge: account.badge
             )
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(account.name).font(Theme.title)
                     if let plan = usage?.plan, !plan.isEmpty {
-                        Tag(plan)
+                        Tag(plan, tint: Theme.plan(plan))
                     }
                     if isBest {
                         // estado, não plano: visual do chip selecionado, sem cor nova (cor só para alerta)
@@ -97,7 +98,7 @@ private struct UsageBar: View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Capsule().fill(Theme.track)
-                Capsule().fill(alertColor(for: percent) ?? Theme.ring)
+                Capsule().fill(usageColor(for: percent))
                     .frame(width: max(geo.size.width * min(percent, 100) / 100, percent > 0 ? 4 : 0))
             }
             .overlay(alignment: .leading) {

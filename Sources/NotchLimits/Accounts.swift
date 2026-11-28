@@ -5,7 +5,7 @@ import Foundation
 // que os Ajustes também gravam
 
 enum Provider {
-    case claude(configDir: String)   // dir passado em CLAUDE_CONFIG_DIR (~/.claude = conta padrão)
+    case claude(configDir: String?)
     case codex(home: String)         // CODEX_HOME (~/.codex)
 
     /// Valor de "provider" no accounts.json
@@ -26,7 +26,7 @@ enum Provider {
 
     var path: String {
         switch self {
-        case .claude(let dir): dir
+        case .claude(let dir): dir ?? ""
         case .codex(let home): home
         }
     }
@@ -35,6 +35,7 @@ enum Provider {
 struct Account: Identifiable {
     var name: String
     var glyph: Glyph                 // ícone no meio do anel
+    var badge: String?
     let provider: Provider
     var enabled = true               // false = escondida nos Ajustes
 
@@ -45,15 +46,15 @@ struct Account: Identifiable {
 struct AccountConfig: Codable {
     let name: String
     let provider: String             // "claude" | "codex"
-    var path: String?                // claude: CLAUDE_CONFIG_DIR (padrão ~/.claude) · codex: CODEX_HOME (padrão ~/.codex)
+    var path: String?                // claude: CLAUDE_CONFIG_DIR (ausente = sem a variável) · codex: CODEX_HOME (padrão ~/.codex)
     var icon: String?                // "claude", "codex" ou nome de um SF Symbol
+    var badge: String?
     var enabled: Bool?               // ausente = visível; o app só grava false
 }
 
 let home = FileManager.default.homeDirectoryForCurrentUser.path
 let configFile = "\(home)/.config/notch-limits/accounts.json"
 
-/// Rodízio de ícones das contas além da primeira de cada provedor; o menu de ícones dos Ajustes usa a mesma lista
 let extraIcons: [(symbol: String, label: String)] = [
     ("leaf.fill", tr("Leaf", "Folha", "Hoja")),
     ("briefcase.fill", tr("Briefcase", "Maleta", "Maletín")),
@@ -75,9 +76,8 @@ func abbreviate(_ path: String, home: String) -> String {
     path == home || path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
 }
 
-/// A conta padrão guarda o estado em ~/.claude.json, fora de ~/.claude; com CLAUDE_CONFIG_DIR ele fica dentro do dir
-func claudeStateFile(configDir: String, home: String) -> String {
-    configDir == "\(home)/.claude" ? "\(home)/.claude.json" : "\(configDir)/.claude.json"
+func claudeStateFile(configDir: String?, home: String) -> String {
+    configDir.map { "\($0)/.claude.json" } ?? "\(home)/.claude.json"
 }
 
 extension Account {
@@ -85,20 +85,21 @@ extension Account {
     init?(config: AccountConfig, home: String) {
         let provider: Provider
         switch config.provider {
-        case "claude": provider = .claude(configDir: expand(config.path ?? "~/.claude", home: home))
+        case "claude": provider = .claude(configDir: config.path.map { expand($0, home: home) })
         case "codex": provider = .codex(home: expand(config.path ?? "~/.codex", home: home))
         default: return nil
         }
         let glyph = Glyph(name: config.icon ?? config.provider)
-        self.init(name: config.name, glyph: glyph, provider: provider, enabled: config.enabled ?? true)
+        self.init(name: config.name, glyph: glyph, badge: config.badge, provider: provider, enabled: config.enabled ?? true)
     }
 
     func config(home: String) -> AccountConfig {
         AccountConfig(
             name: name,
             provider: provider.name,
-            path: abbreviate(provider.path, home: home),
+            path: provider.path.isEmpty ? nil : abbreviate(provider.path, home: home),
             icon: glyph.name,
+            badge: badge,
             enabled: enabled ? nil : false
         )
     }
@@ -122,24 +123,22 @@ func discoverAccounts(home: String) -> [Account] {
     }
 
     var found: [(folder: String, provider: Provider)] = []
-    if exists(claudeStateFile(configDir: "\(home)/.claude", home: home), directory: false) {
-        found.append((".claude", .claude(configDir: "\(home)/.claude")))
+    if exists(claudeStateFile(configDir: nil, home: home), directory: false) {
+        found.append(("", .claude(configDir: nil)))
     }
-    found += folders(".claude", marker: ".claude.json").filter { $0 != ".claude" }.map { ($0, .claude(configDir: "\(home)/\($0)")) }
+    found += folders(".claude", marker: ".claude.json").map { ($0, .claude(configDir: "\(home)/\($0)")) }
     found += folders(".codex", marker: "auth.json").map { ($0, .codex(home: "\(home)/\($0)")) }
 
-    var firsts: Set<String> = []
-    var extras = 0
+    var badges: [String: [String]] = [:]
     return found.map { folder, provider in
-        // a primeira de cada provedor leva o glifo dele; as demais seguem um rodízio único, sem repetir entre provedores
-        let glyph: Glyph
-        if firsts.insert(provider.name).inserted {
-            glyph = Glyph(name: provider.name)
-        } else {
-            glyph = .symbol(extraIcons[extras % extraIcons.count].symbol)
-            extras += 1
+        let name = accountName(folder: folder, provider: provider)
+        var badge: String?
+        if let taken = badges[provider.name] {
+            let letter = name.dropFirst(provider.title.count).first { $0.isLetter || $0.isNumber }.map { String($0).uppercased() } ?? ""
+            badge = letter.isEmpty || taken.contains(letter) ? String(taken.count + 1) : letter
         }
-        return Account(name: accountName(folder: folder, provider: provider), glyph: glyph, provider: provider)
+        badges[provider.name, default: []].append(badge ?? "")
+        return Account(name: name, glyph: Glyph(name: provider.name), badge: badge, provider: provider)
     }
 }
 
@@ -147,7 +146,7 @@ func discoverAccounts(home: String) -> [Account] {
 /// sufixo só de separadores (".codex-") fica com o nome da pasta, para não repetir o nome da conta padrão
 private func accountName(folder: String, provider: Provider) -> String {
     let rest = folder.dropFirst(provider.name.count + 1)   // tira "." + nome do provedor
-    guard !rest.isEmpty else { return provider.title }
+    guard !rest.isEmpty else { return folder.isEmpty || provider.name == "codex" ? provider.title : "\(provider.title) ~/\(folder)" }
     let suffix = rest.drop { "-_.".contains($0) }
     guard !suffix.isEmpty else { return String(folder.dropFirst()) }
     return "\(provider.title) \(suffix.prefix(1).uppercased())\(suffix.dropFirst())"
@@ -165,7 +164,7 @@ func mergeAccounts(saved: [AccountConfig]?, discovered: [Account], home: String)
     // sem arquivo (ou sem entrada válida) vale a descoberta, tudo visível; sem nada encontrado, os padrões de sempre
     guard !list.isEmpty else {
         return discovered.isEmpty ? [
-            Account(name: "Claude", glyph: .claude, provider: .claude(configDir: "\(home)/.claude")),
+            Account(name: "Claude", glyph: .claude, provider: .claude(configDir: nil)),
             Account(name: "Codex", glyph: .codex, provider: .codex(home: "\(home)/.codex")),
         ] : discovered
     }

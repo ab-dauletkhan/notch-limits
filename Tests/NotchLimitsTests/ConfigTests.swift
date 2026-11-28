@@ -10,7 +10,7 @@ struct ConfigTests {
         let accounts = loadAccounts(from: "/nonexistent/accounts.json", home: dir.path)
 
         #expect(accounts.map(\.name) == ["Claude", "Codex"])
-        #expect(accounts.map(\.provider.path) == ["\(dir.path)/.claude", "\(dir.path)/.codex"])
+        #expect(accounts.map(\.provider.path) == ["", "\(dir.path)/.codex"])
         #expect(accounts.map(\.glyph.name) == ["claude", "codex"])
     }
 
@@ -41,7 +41,8 @@ struct ConfigTests {
 
     /// Mesmo nome de item que o Claude Code usa no Keychain para cada CLAUDE_CONFIG_DIR
     @Test func keychainServiceMatchesClaudeCode() {
-        #expect(keychainService(for: "\(home)/.claude") == "Claude Code-credentials")
+        #expect(keychainService(for: nil) == "Claude Code-credentials")
+        #expect(keychainService(for: "/Users/dauletkhan/.claude") == "Claude Code-credentials-42c9ef30")
         #expect(keychainService(for: "/Users/me/.claude-work") == "Claude Code-credentials-1e91dd84")
     }
 }

@@ -188,7 +188,7 @@ final class Store: ObservableObject {
 
     /// Um anel por conta, preenchido com o maior uso entre as janelas de limite
     var menuBarImage: NSImage {
-        renderStrip(accounts.map { (usage[$0.id]?.peak, $0.glyph) })
+        renderStrip(accounts.map { (usage[$0.id]?.peak, $0.glyph, $0.badge) })
     }
 }
 
@@ -211,6 +211,8 @@ let nearLimitLevel: Double = 90
 func alertColor(for pct: Double) -> Color? {
     pct >= nearLimitLevel ? Theme.critical : pct >= warningLevel ? Theme.warning : nil
 }
+
+func usageColor(for pct: Double) -> Color { alertColor(for: pct) ?? Theme.ok }
 
 /// Janela de sessão mostra contagem regressiva; as semanais mostram dia e hora do reset
 func resetText(_ date: Date?, short: Bool = false, countdown: Bool = false) -> String {

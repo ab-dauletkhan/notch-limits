@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import NotchLimits
 
@@ -66,5 +67,41 @@ struct ParsingTests {
         #expect(httpError(status: 429, retryAfter: "222")?.retryAfter == 222)
         #expect(httpError(status: 429, retryAfter: nil)?.retryAfter == 300)
         #expect(httpError(status: 429, retryAfter: "soon")?.retryAfter == 300)
+    }
+}
+
+@Suite("Logos")
+struct LogoTests {
+    @Test func logosParseIntoTheTwentyFourPointBox() {
+        for logo in [LogoMark.claude, LogoMark.openAI] {
+            let box = logo.boundingRect
+            #expect(box.width > 20 && box.height > 20)
+            #expect(box.minX >= -0.1 && box.minY >= -0.1 && box.maxX <= 24.1 && box.maxY <= 24.1)
+        }
+    }
+
+    @Test func parserReadsMoveLineCurveAndClose() {
+        let path = parseLogo("M0 0 L10 0 C10 5 5 10 0 10 Z")
+        #expect(path.boundingRect == CGRect(x: 0, y: 0, width: 10, height: 10))
+    }
+}
+
+@Suite("Plan label")
+struct PlanTests {
+    @Test func namesPlansAndSeats() {
+        #expect(planLabel(subscription: "team", tier: "default_claude_max_5x") == "Team Premium 5×")
+        #expect(planLabel(subscription: "team", tier: "default_raven") == "Team Standard")
+        #expect(planLabel(subscription: "max", tier: "default_claude_max_20x") == "Max 20×")
+        #expect(planLabel(subscription: "max", tier: nil) == "Max")
+        #expect(planLabel(subscription: "pro", tier: "default_claude_ai") == "Pro")
+        #expect(planLabel(subscription: "mystery", tier: "default_owl") == "mystery owl")
+    }
+
+    @Test func colorsFollowThePlanFamily() {
+        #expect(Theme.plan("Team Premium 5×") != nil)
+        #expect(Theme.plan("Max 20×") == Theme.plan("Max"))
+        #expect(Theme.plan("Team Standard") != Theme.plan("Team Premium 5×"))
+        #expect(Theme.plan("Professional") == nil)
+        #expect(Theme.plan("plus") == nil)
     }
 }

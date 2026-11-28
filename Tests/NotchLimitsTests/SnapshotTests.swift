@@ -108,7 +108,8 @@ extension Snapshots {
         let claude = Account(name: "Claude", glyph: .claude, provider: .claude(configDir: "/Users/me/.claude"))
         let work = Account(
             name: "Claude Work",
-            glyph: .symbol("leaf.fill"),
+            glyph: .claude,
+            badge: "W",
             provider: .claude(configDir: "/Users/me/.claude-work")
         )
         let codex = Account(name: "Codex", glyph: .codex, provider: .codex(home: "/Users/me/.codex"))
