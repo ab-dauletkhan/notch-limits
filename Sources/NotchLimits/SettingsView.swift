@@ -1,4 +1,5 @@
 import SwiftUI
+import Carbon.HIToolbox
 
 // Ajustes no visual do painel do notch: fundo preto, chips, botões de ícone, separadores e texto apagado,
 // todos de Theme.swift. Nada de Form, switch, picker ou campo com borda
@@ -41,6 +42,7 @@ struct SettingsView: View {
             if let error = model.saveError {
                 WarningLine(error).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
             }
+            NotchSettingsSection().padding(.top, 20)
             notificationsSection.padding(.top, 20)
             Text(tr(
                 "Accounts in ~/.claude* and ~/.codex* are found automatically. Changes are saved to "
@@ -87,6 +89,97 @@ struct SettingsView: View {
     }
 }
 
+private struct NotchSettingsSection: View {
+    @AppStorage(ringsAlwaysKey) private var always = false
+    @AppStorage(ringsFromKey) private var from: Double = 50
+    @AppStorage(ringsAnyWindowKey) private var anyWindow = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Tag("Notch")
+            row(tr("Rings", "Anéis", "Anillos")) {
+                Chip(tr("Always", "Sempre", "Siempre"), on: always) { always = true }
+                ForEach(ringsFromChoices, id: \.self) { level in
+                    Chip("\(Int(level))%", on: !always && from == level) {
+                        always = false
+                        from = level
+                    }
+                }
+            }
+            row(tr("Counts", "Conta", "Cuenta")) {
+                Chip(tr("5h window", "Janela de 5h", "Ventana de 5h"), on: !anyWindow) { anyWindow = false }
+                Chip(tr("Any window", "Qualquer janela", "Cualquier ventana"), on: anyWindow) { anyWindow = true }
+            }
+            .disabled(always)
+            row(tr("Shortcut", "Atalho", "Atajo")) { ShortcutRecorder() }
+            Text(tr(
+                "With rings hidden, hover the notch or press the shortcut to open the panel.",
+                "Com os anéis ocultos, passe o mouse no notch ou use o atalho para abrir o painel.",
+                "Con los anillos ocultos, pasa el ratón por el notch o usa el atajo para abrir el panel."
+            ))
+            .secondaryText()
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func row(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        HStack(spacing: 6) {
+            Text(title).font(Theme.body).foregroundStyle(Theme.dim).frame(width: 64, alignment: .leading)
+            content()
+        }
+    }
+}
+
+private struct ShortcutRecorder: View {
+    @State private var shortcut = Shortcut.load(.standard)
+    @State private var recording = false
+    @State private var monitor: Any?
+    @State private var taken = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button(action: { recording ? finish(nil) : start() }, label: {
+                Text(recording ? tr("Press keys…", "Pressione as teclas…", "Pulsa las teclas…") : shortcut.label)
+                    .font(Theme.control)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(recording ? Theme.fillOn : Theme.fill, in: Capsule())
+            })
+            .buttonStyle(.plain)
+            if taken {
+                Text(tr("Already in use", "Já em uso", "Ya en uso")).font(Theme.caption).foregroundStyle(Theme.warning)
+            }
+        }
+        .onDisappear { if recording { finish(nil) } }
+    }
+
+    private func start() {
+        GlobalHotkey.shared.register(nil)
+        taken = false
+        recording = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if Int(event.keyCode) == kVK_Escape {
+                finish(nil)
+            } else if let new = Shortcut(event: event) {
+                finish(new)
+            }
+            return nil
+        }
+    }
+
+    private func finish(_ new: Shortcut?) {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        recording = false
+        if let new, GlobalHotkey.shared.register(new) {
+            new.save(.standard)
+            shortcut = new
+        } else {
+            taken = new != nil
+            GlobalHotkey.shared.register(shortcut)
+        }
+    }
+}
+
 private struct AccountSettingsRow: View {
     let account: Account
     @ObservedObject var model: AccountSettings
@@ -125,7 +218,7 @@ private struct AccountSettingsRow: View {
     }
 
     private var location: String {
-        account.provider.path.isEmpty ? "no CLAUDE_CONFIG_DIR" : abbreviate(account.provider.path, home: model.home)
+        account.provider.path.isEmpty ? "~/.claude.json" : abbreviate(account.provider.path, home: model.home)
     }
 
     /// Campo sem borda no estilo do nome no painel; a cápsula só aparece durante a edição, sem mover o texto

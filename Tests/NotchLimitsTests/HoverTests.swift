@@ -142,9 +142,10 @@ struct EarTests {
 @Suite("Rings visibility")
 struct RingsVisibilityTests {
     @Test func hiddenUntilAnAccountReachesHalfUnlessAlwaysOn() {
-        #expect(!ringsVisible(always: false, peaks: [10, nil, 49.9]))
-        #expect(ringsVisible(always: false, peaks: [10, 50]))
-        #expect(ringsVisible(always: true, peaks: []))
+        #expect(!ringsVisible(always: false, from: 50, peaks: [10, nil, 49.9]))
+        #expect(ringsVisible(always: false, from: 50, peaks: [10, 50]))
+        #expect(ringsVisible(always: false, from: 30, peaks: [31]))
+        #expect(ringsVisible(always: true, from: 70, peaks: []))
     }
 }
 
@@ -157,5 +158,26 @@ struct SessionPeakTests {
         ])
         #expect(usage.sessionPeak == 9)
         #expect(Usage(windows: [LimitWindow(kind: .weekly, percent: 80, resetsAt: nil)]).sessionPeak == nil)
+    }
+}
+
+@Suite("Shortcut")
+struct ShortcutTests {
+    @Test func labelsHyperAndPlainCombos() {
+        #expect(Shortcut.hyperL.label == "Hyper L")
+        #expect(Shortcut(keyCode: 0, flags: [.control, .option], characters: "k")?.label == "⌃⌥K")
+    }
+
+    @Test func needsAModifierBesidesShift() {
+        #expect(Shortcut(keyCode: 0, flags: [], characters: "k") == nil)
+        #expect(Shortcut(keyCode: 0, flags: [.shift], characters: "k") == nil)
+    }
+
+    @Test func savesAndLoads() {
+        let defaults = UserDefaults(suiteName: "shortcut-tests-\(UUID())")!
+        #expect(Shortcut.load(defaults) == .hyperL)
+        let custom = Shortcut(keyCode: 49, modifiers: 256 | 2048, key: "Space")
+        custom.save(defaults)
+        #expect(Shortcut.load(defaults) == custom)
     }
 }

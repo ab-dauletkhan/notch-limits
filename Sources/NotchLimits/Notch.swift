@@ -16,16 +16,20 @@ func earWidth(rings: Int) -> CGFloat {
 }
 
 let ringsAlwaysKey = "ringsAlways"
-let ringsFromLevel: Double = 50
+let ringsFromKey = "ringsFrom"
+let ringsAnyWindowKey = "ringsAnyWindow"
+let ringsFromChoices: [Double] = [30, 50, 70]
 
-func ringsVisible(always: Bool, peaks: [Double?]) -> Bool {
-    always || peaks.contains { ($0 ?? 0) >= ringsFromLevel }
+func ringsVisible(always: Bool, from level: Double, peaks: [Double?]) -> Bool {
+    always || peaks.contains { ($0 ?? 0) >= level }
 }
 
 @MainActor
 private func visibleEarWidth(_ store: Store, defaults: UserDefaults) -> CGFloat {
-    let peaks = store.accounts.map { store.usage[$0.id]?.sessionPeak }
-    guard ringsVisible(always: defaults.bool(forKey: ringsAlwaysKey), peaks: peaks) else { return 0 }
+    let anyWindow = defaults.bool(forKey: ringsAnyWindowKey)
+    let peaks = store.accounts.map { anyWindow ? store.usage[$0.id]?.peak : store.usage[$0.id]?.sessionPeak }
+    let level = defaults.object(forKey: ringsFromKey) as? Double ?? 50
+    guard ringsVisible(always: defaults.bool(forKey: ringsAlwaysKey), from: level, peaks: peaks) else { return 0 }
     return earWidth(rings: leftAccounts(store.accounts).count)
 }
 
@@ -242,7 +246,6 @@ final class NotchController {
     private var notchRect: NSRect = .zero        // área do notch em coordenadas de tela
     private var hover = HoverState()
     private let store: Store
-    private var hotkey: GlobalHotkey?
 
     init(store: Store) {
         self.store = store
@@ -267,10 +270,12 @@ final class NotchController {
         Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
-        layout()
-        hotkey = GlobalHotkey(keyCode: kVK_ANSI_L, modifiers: cmdKey | optionKey | controlKey | shiftKey) { [weak self] in
-            self?.toggle()
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.model.objectWillChange.send() }
         }
+        layout()
+        GlobalHotkey.shared.action = { [weak self] in self?.toggle() }
+        GlobalHotkey.shared.register(Shortcut.load(.standard))
     }
 
     private func toggle() {
