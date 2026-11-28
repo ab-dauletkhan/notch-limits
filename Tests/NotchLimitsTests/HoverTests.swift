@@ -138,3 +138,24 @@ struct EarTests {
         #expect(earWidth(rings: 2) == 57)
     }
 }
+
+@Suite("Rings visibility")
+struct RingsVisibilityTests {
+    @Test func hiddenUntilAnAccountReachesHalfUnlessAlwaysOn() {
+        #expect(!ringsVisible(always: false, peaks: [10, nil, 49.9]))
+        #expect(ringsVisible(always: false, peaks: [10, 50]))
+        #expect(ringsVisible(always: true, peaks: []))
+    }
+}
+
+@Suite("Session peak")
+struct SessionPeakTests {
+    @Test func onlyTheSessionWindowCounts() {
+        let usage = Usage(windows: [
+            LimitWindow(kind: .session(hours: 5), percent: 9, resetsAt: nil),
+            LimitWindow(kind: .weekly, percent: 50, resetsAt: nil),
+        ])
+        #expect(usage.sessionPeak == 9)
+        #expect(Usage(windows: [LimitWindow(kind: .weekly, percent: 80, resetsAt: nil)]).sessionPeak == nil)
+    }
+}

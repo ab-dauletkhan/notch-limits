@@ -48,6 +48,10 @@ struct Usage {
 
     var peak: Double? { windows.map(\.percent).max() }
 
+    var sessionPeak: Double? {
+        windows.filter { if case .session = $0.kind { true } else { false } }.map(\.percent).max()
+    }
+
     /// Dado com mais de 15 min fica destacado na UI
     var isStale: Bool { isStale(at: Date()) }
 

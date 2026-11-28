@@ -15,7 +15,19 @@ func earWidth(rings: Int) -> CGFloat {
     return rings == 0 ? 0 : CGFloat(rings) * ring + CGFloat(rings - 1) * spacing + margin * 2
 }
 
-private func earWidth(_ list: [Account]) -> CGFloat { earWidth(rings: leftAccounts(list).count) }
+let ringsAlwaysKey = "ringsAlways"
+let ringsFromLevel: Double = 50
+
+func ringsVisible(always: Bool, peaks: [Double?]) -> Bool {
+    always || peaks.contains { ($0 ?? 0) >= ringsFromLevel }
+}
+
+@MainActor
+private func visibleEarWidth(_ store: Store, defaults: UserDefaults) -> CGFloat {
+    let peaks = store.accounts.map { store.usage[$0.id]?.sessionPeak }
+    guard ringsVisible(always: defaults.bool(forKey: ringsAlwaysKey), peaks: peaks) else { return 0 }
+    return earWidth(rings: leftAccounts(store.accounts).count)
+}
 
 /// Chave do chip "Notch" (UserDefaults): ausente = mostrar o notch
 let showNotchKey = "showNotch"
@@ -44,7 +56,7 @@ struct NotchView: View {
     var defaults = UserDefaults.standard
 
     var body: some View {
-        let ear = earWidth(store.accounts)
+        let ear = visibleEarWidth(store, defaults: defaults)
         let collapsedWidth = model.notchSize.width + ear * 2
         VStack(spacing: 0) {
             HStack(spacing: 0) {
@@ -53,7 +65,7 @@ struct NotchView: View {
                 self.ear(rightAccounts(store.accounts)).frame(width: ear)
             }
             .frame(height: model.notchSize.height)
-            .opacity(model.expanded ? 0 : 1)
+            .opacity(model.expanded || ear == 0 ? 0 : 1)
 
             if model.expanded {
                 NotchDetailView(store: store, openSettings: openSettings, launchAtLogin: launchAtLogin(), defaults: defaults)
@@ -70,6 +82,7 @@ struct NotchView: View {
                                    bottomTrailingRadius: model.expanded ? 24 : 10)
                 .fill(Theme.ground)
                 .shadow(color: .black.opacity(model.expanded ? 0.45 : 0), radius: 16, y: 8)
+                .opacity(model.expanded || ear > 0 ? 1 : 0)
         )
         .environment(\.colorScheme, .dark)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -99,6 +112,7 @@ struct NotchDetailView: View {
     let openSettings: () -> Void
     @State private var launchAtLogin: Bool
     @AppStorage private var showNotch: Bool
+    @AppStorage private var ringsAlways: Bool
 
     /// Login e defaults entram por fora para os snapshots não lerem o sistema
     init(store: Store,
@@ -109,6 +123,7 @@ struct NotchDetailView: View {
         self.openSettings = openSettings
         _launchAtLogin = State(initialValue: launchAtLogin)
         _showNotch = AppStorage(wrappedValue: true, showNotchKey, store: defaults)
+        _ringsAlways = AppStorage(wrappedValue: false, ringsAlwaysKey, store: defaults)
     }
 
     var body: some View {
@@ -135,6 +150,13 @@ struct NotchDetailView: View {
                 setLaunchAtLogin(launchAtLogin)
             }
             Chip("Notch", on: showNotch) { showNotch.toggle() }
+            Chip(tr("Rings", "Anéis", "Anillos"), on: ringsAlways) { ringsAlways.toggle() }
+                .help(tr(
+                    "Off: rings show only when an account is at 50% or more",
+                    "Desligado: os anéis aparecem só com uma conta a 50% ou mais",
+                    "Apagado: los anillos aparecen solo con una cuenta al 50% o más"
+                ))
+                .disabled(!showNotch)
             IconButton("gearshape", label: tr("Settings", "Ajustes", "Ajustes"), action: openSettings)
             IconButton(store.loading ? "ellipsis" : "arrow.clockwise", label: tr("Refresh", "Atualizar", "Actualizar")) {
                 Task { await store.refresh(force: true) }
@@ -296,7 +318,7 @@ final class NotchController {
             let height = notchRect.height + model.contentHeight
             area = NSRect(x: notchRect.midX - expandedWidth / 2, y: notchRect.maxY - height, width: expandedWidth, height: height)
         } else {
-            area = notchRect.insetBy(dx: -earWidth(store.accounts), dy: 0)
+            area = notchRect.insetBy(dx: -visibleEarWidth(store, defaults: .standard), dy: 0)
         }
 
         let wasExpanded = hover.expanded
