@@ -89,3 +89,12 @@ struct HoverTests {
         #expect(hover.expanded)
     }
 }
+
+@Suite("Notch ears")
+struct EarTests {
+    @Test func earsOnlyAsWideAsTheirRings() {
+        #expect(earWidth(rings: 0) == 0)
+        #expect(earWidth(rings: 1) == 34)
+        #expect(earWidth(rings: 2) == 57)
+    }
+}

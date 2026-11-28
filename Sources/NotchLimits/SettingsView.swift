@@ -101,7 +101,7 @@ private struct AccountSettingsRow: View {
                 iconMenu
                 VStack(alignment: .leading, spacing: 2) {
                     nameField
-                    Text("\(account.provider.title) · \(abbreviate(account.provider.path, home: model.home))")
+                    Text("\(account.provider.title) · \(location)")
                         .secondaryText()
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -119,6 +119,10 @@ private struct AccountSettingsRow: View {
             IconButton("chevron.down", label: tr("Move down", "Mover para baixo", "Bajar")) { model.move(id: account.id, by: 1) }
                 .disabled(isLast)
         }
+    }
+
+    private var location: String {
+        account.provider.path.isEmpty ? "~/.claude.json" : abbreviate(account.provider.path, home: model.home)
     }
 
     /// Campo sem borda no estilo do nome no painel; a cápsula só aparece durante a edição, sem mover o texto

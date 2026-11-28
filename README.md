@@ -91,6 +91,7 @@ Accounts are found automatically. At launch, and whenever you open Settings, the
 | --- | --- | --- |
 | Default Claude Code account | `~/.claude.json` exists | Claude |
 | Other Claude Code config dirs | a `~/.claude<suffix>` folder contains a `.claude.json` file | Claude Work (for `~/.claude-work`) |
+| `CLAUDE_CONFIG_DIR=~/.claude` | `~/.claude/.claude.json` exists | Claude ~/.claude |
 | Codex | a `~/.codex` or `~/.codex<suffix>` folder contains an `auth.json` file | Codex, Codex Team (for `~/.codex-team`) |
 
 Discovery only checks that these files exist. It does not read them, your shell configuration or the Keychain. If nothing is found, the app shows the default Claude Code (`~/.claude`) and Codex (`~/.codex`) accounts with a hint to log in.
@@ -121,7 +122,7 @@ The file is still supported, and Settings now writes it too. You only need to ed
 
 ```json
 [
-  { "name": "Claude Personal", "provider": "claude", "path": "~/.claude", "icon": "claude" },
+  { "name": "Claude Personal", "provider": "claude", "icon": "claude" },
   { "name": "Claude Work", "provider": "claude", "path": "~/.claude-work", "icon": "briefcase.fill" },
   { "name": "Codex", "provider": "codex", "path": "~/.codex", "icon": "codex" }
 ]
@@ -131,7 +132,7 @@ The file is still supported, and Settings now writes it too. You only need to ed
 | --- | --- |
 | `name` | Label shown in the expanded panel |
 | `provider` | `claude` or `codex` |
-| `path` | Claude: the `CLAUDE_CONFIG_DIR` of that account (default `~/.claude`). Codex: the `CODEX_HOME` (default `~/.codex`) |
+| `path` | Claude: the `CLAUDE_CONFIG_DIR` of that account. Leave it out for the login Claude Code uses when `CLAUDE_CONFIG_DIR` is unset. `CLAUDE_CONFIG_DIR=~/.claude` is a separate login in Claude Code, so `"~/.claude"` means that one once `~/.claude/.claude.json` exists. Codex: the `CODEX_HOME` (default `~/.codex`) |
 | `icon` | `claude`, `codex`, or any [SF Symbol](https://developer.apple.com/sf-symbols/) name (`leaf.fill`, `briefcase.fill`, `building.2.fill`…) |
 | `enabled` | Optional. `false` hides the account; missing means shown. Settings writes it only on hidden accounts |
 

@@ -11,9 +11,10 @@ struct DiscoveryTests {
         let found = discoverAccounts(home: home.path)
 
         #expect(found.map(\.name) == ["Claude"])
-        #expect(found.map(\.provider.path) == ["\(home.path)/.claude"])
+        #expect(found.map(\.provider.path) == [""])
         #expect(found.map(\.glyph.name) == ["claude"])
-        #expect(claudeStateFile(configDir: "\(home.path)/.claude", home: home.path) == "\(home.path)/.claude.json")
+        #expect(claudeStateFile(configDir: nil, home: home.path) == "\(home.path)/.claude.json")
+        #expect(claudeStateFile(configDir: "\(home.path)/.claude", home: home.path) == "\(home.path)/.claude/.claude.json")
         #expect(claudeStateFile(configDir: "\(home.path)/.claude-work", home: home.path) == "\(home.path)/.claude-work/.claude.json")
     }
 
@@ -24,7 +25,7 @@ struct DiscoveryTests {
         let accounts = loadAccounts(from: "\(home.path)/missing/accounts.json", home: home.path)
 
         #expect(accounts.map(\.name) == ["Claude", "Claude Work", "Codex"])
-        #expect(accounts.map(\.provider.path) == ["\(home.path)/.claude", "\(home.path)/.claude-work", "\(home.path)/.codex"])
+        #expect(accounts.map(\.provider.path) == ["", "\(home.path)/.claude-work", "\(home.path)/.codex"])
         #expect(accounts.map(\.enabled) == [true, true, true])
     }
 
@@ -97,7 +98,7 @@ struct DiscoveryTests {
         for saved in [nil, []] as [[AccountConfig]?] {
             let accounts = mergeAccounts(saved: saved, discovered: [], home: home.path)
             #expect(accounts.map(\.name) == ["Claude", "Codex"])
-            #expect(accounts.map(\.provider.path) == ["\(home.path)/.claude", "\(home.path)/.codex"])
+            #expect(accounts.map(\.provider.path) == ["", "\(home.path)/.codex"])
             #expect(accounts.map(\.glyph.name) == ["claude", "codex"])
             #expect(accounts.map(\.enabled) == [true, true])
         }
@@ -120,7 +121,7 @@ struct DiscoveryTests {
 
         #expect(shown.map(\.name) == ["Claude Personal", "Claude Work", "Codex"])
         #expect(shown.map(\.glyph.name) == ["claude", "briefcase.fill", "codex"])
-        #expect(shown.map(\.provider.path) == ["\(home.path)/.claude", "\(home.path)/.claude-work", "\(home.path)/.codex"])
+        #expect(shown.map(\.provider.path) == ["", "\(home.path)/.claude-work", "\(home.path)/.codex"])
         #expect(accounts.map(\.name) == ["Claude Personal", "Claude Work", "Codex", "Claude X", "Codex Team"])
         #expect(accounts.map(\.enabled) == [true, true, true, false, false])
     }
@@ -153,7 +154,7 @@ struct DiscoveryTests {
 
     /// Critério 6: grava ~/… e "enabled": false só nas escondidas, sem escapar barras, e relê a mesma lista
     @Test func saveRoundTripsWithTildePathsAndEnabledFlag() throws {
-        let home = TempDir()
+        let home = TempDir(files: [".claude/.claude.json"])
         let file = "\(home.path)/.config/notch-limits/accounts.json"
         var hidden = Account(name: "Work", glyph: .symbol("briefcase.fill"), provider: .claude(configDir: "\(home.path)/.claude-work"))
         hidden.enabled = false
@@ -245,12 +246,33 @@ struct DiscoveryTests {
         #expect(found.map(\.provider.path) == ["\(home.path)/.claude-work"])
     }
 
-    /// QA: a conta padrão depende só de ~/.claude.json ser arquivo; ~/.claude/.claude.json não a cria
-    @Test func defaultClaudeNeedsAStateFileInHomeNotInsideTheDir() throws {
-        let home = TempDir(files: [".claude/.claude.json"])
+    /// CLAUDE_CONFIG_DIR=~/.claude é outro login (outro estado e outra entrada no Keychain) que a variável ausente
+    @Test func claudeConfigDirSetToDotClaudeIsAnotherLoginThanNoConfigDir() {
+        let home = TempDir(files: [".claude.json", ".claude/.claude.json", ".claude-work/.claude.json"])
+
+        let found = discoverAccounts(home: home.path)
+
+        #expect(found.map(\.name) == ["Claude", "Claude ~/.claude", "Claude Work"])
+        #expect(found.map(\.provider.path) == ["", "\(home.path)/.claude", "\(home.path)/.claude-work"])
+    }
+
+    /// QA: a conta padrão depende só de ~/.claude.json ser arquivo
+    @Test func defaultClaudeNeedsAStateFileInHome() throws {
+        let home = TempDir()
         try FileManager.default.createDirectory(atPath: "\(home.path)/.claude.json", withIntermediateDirectories: true)
 
         #expect(discoverAccounts(home: home.path).isEmpty)
+    }
+
+    /// accounts.json antigo grava "~/.claude" para a conta padrão: continua sendo ela enquanto ~/.claude/.claude.json não existir
+    @Test func oldDotClaudePathStaysTheDefaultLoginUntilThatDirHasItsOwnLogin() throws {
+        let home = TempDir(files: [".claude.json"])
+        let file = home.write("config/accounts.json", #"[{ "name": "Claude", "provider": "claude", "path": "~/.claude" }]"#)
+
+        #expect(loadAccounts(from: file, home: home.path).map(\.provider.path) == [""])
+
+        home.write(".claude/.claude.json", "{}")
+        #expect(loadAccounts(from: file, home: home.path).first?.provider.path == "\(home.path)/.claude")
     }
 
     /// QA: um accounts.json escrito à mão (ícone próprio, caminho fora da home, campos omitidos ou desconhecidos)
@@ -278,7 +300,8 @@ struct DiscoveryTests {
         #expect(after.map(\.glyph.name) == ["claude", "briefcase.fill", "codex", "cloud.fill"])
         #expect(after.map(\.enabled) == [true, true, true, false])
         let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file))) as? [[String: Any]])
-        #expect(json.map { $0["path"] as? String } == ["~/.claude", "~/.claude-work", "~/.codex", "/Volumes/Work/claude"])
+        // "~/.claude" sem login próprio era a conta padrão, que agora se grava sem path
+        #expect(json.map { $0["path"] as? String } == [nil, "~/.claude-work", "~/.codex", "/Volumes/Work/claude"])
         #expect(json.allSatisfy { $0["note"] == nil })
         #expect(try String(contentsOfFile: "\(file).bak", encoding: .utf8) == original)
     }
